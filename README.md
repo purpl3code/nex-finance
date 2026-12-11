@@ -25,7 +25,7 @@
 - 📉 **Planejador de Quitação de Dívidas**: Acompanhamento de débitos e cálculo automático de juros e saldo devedor.
 - 🔄 **Transações Recorrentes & Orçamentos**: Automatização de contas fixas e definição de teto de gastos por categoria.
 - 📄 **Exportação & Relatórios**: Geração de relatórios completos em PDF, exportação de extratos em CSV e backup de dados em JSON.
-- 🔔 **Compras Automáticas (Android)**: O app escuta as notificações dos bancos e, ao abrir, pergunta se você quer registrar a compra detectada — sem digitar nada. Ative em Configurações → Compras Automáticas. Não lê SMS e nada sai do celular.
+- 🔔 **Compras Automáticas (Android)**: O app escuta as notificações dos bancos e, ao abrir, pergunta se você quer registrar a compra no cartão ou o Pix detectado (enviado = saída, recebido = entrada) — sem digitar nada. Ative em Configurações → Compras Automáticas. Não lê SMS e nada sai do celular.
 - ☁️ **Sincronização Nuvem + Offline**: Operação local via `LocalStorage` / `StorageAdapter` com suporte a sincronização via Supabase RLS.
 - 📱 **Multiplataforma**: Interface responsiva pronta para Web e empacotada para Android com Capacitor.
 

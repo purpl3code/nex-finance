@@ -21,6 +21,10 @@ export interface ParsedNotificationPurchase {
   bankName: string;
   dedupeKey: string;
   rawText: string;
+  /** Origem: compra no cartão ou Pix. */
+  kind: 'purchase' | 'pix';
+  /** Pix enviado = saída; Pix recebido = entrada. Compra no cartão é sempre saída. */
+  direction: 'expense' | 'income';
 }
 
 /** Pacotes Android dos apps de banco monitorados (nada de SMS). */
@@ -41,11 +45,11 @@ export function isBankPackage(packageName: string): boolean {
   return packageName in BANK_PACKAGES;
 }
 
-/** Textos que NÃO são compra (pagamentos, faturas, Pix recebido, saldo...). */
+/** Textos que NÃO são compra (pagamentos, faturas, saldo...). Pix é detectado à parte. */
 const SKIP_PATTERNS = [
   'pagamento recebido', 'pagamento efetuado', 'pagamento da fatura',
   'fatura paga', 'fatura fechada', 'fatura disponível', 'fatura de ',
-  'pix recebido', 'pix enviado', 'transferência recebida', 'transferencia recebida',
+  'transferência recebida', 'transferencia recebida',
   'saldo ', 'limite ', 'boleto', 'recarga', 'saque ',
   'compra cancelada', 'estorno', 'reembolso',
 ];
@@ -64,6 +68,8 @@ const MERCHANT_PREFIXES = [
   /^compra\s+(em|no|na)?\s*/i,
   /^débito\s+(em|no|na)?\s*/i,
   /^debito\s+(em|no|na)?\s*/i,
+  /^pix\s+enviado\s+(para\s+)?/i,
+  /^pix\s+recebido\s+(de\s+)?/i,
 ];
 
 function parseBRLAmount(raw: string): number {
@@ -74,8 +80,14 @@ function parseBRLAmount(raw: string): number {
 
 function cleanMerchant(raw: string): string {
   let merchant = raw.trim();
-  for (const prefix of MERCHANT_PREFIXES) {
-    merchant = merchant.replace(prefix, '').trim();
+  // Repete até estabilizar: título + texto da notificação podem duplicar
+  // o prefixo ("Compra aprovada Compra aprovada em IFOOD...").
+  let prev = '';
+  while (prev !== merchant) {
+    prev = merchant;
+    for (const prefix of MERCHANT_PREFIXES) {
+      merchant = merchant.replace(prefix, '').trim();
+    }
   }
   // Remove sujeira comum no fim: " - final 1234", " • cartão final 1234", " (parcela ...)"
   merchant = merchant
@@ -87,7 +99,7 @@ function cleanMerchant(raw: string): string {
   return merchant;
 }
 
-function buildDedupeKey(merchant: string, amount: number, date: string): string {
+function buildDedupeKey(merchant: string, amount: number, date: string, direction: 'expense' | 'income' = 'expense'): string {
   const normalizedMerchant = merchant
     .toLowerCase()
     .normalize('NFD')
@@ -95,7 +107,7 @@ function buildDedupeKey(merchant: string, amount: number, date: string): string 
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
   const cents = Math.round(amount * 100);
-  return `${normalizedMerchant}|${cents}|${date}`;
+  return `${normalizedMerchant}|${cents}|${date}|${direction}`;
 }
 
 function toLocalDateString(date: Date): string {
@@ -124,8 +136,17 @@ export function parseNotificationPurchase(
 
   // 1. Descarta o que não é compra
   if (SKIP_PATTERNS.some((p) => lower.includes(p))) return null;
+
+  // Pix: "Pix enviado para Fulano R$ 50,00" (saída) ou "Pix recebido de Fulano R$ 50,00" (entrada)
+  const isPixOut = lower.includes('pix enviado');
+  const isPixIn = lower.includes('pix recebido');
+  const kind: 'purchase' | 'pix' = isPixOut || isPixIn ? 'pix' : 'purchase';
+  const direction: 'expense' | 'income' = isPixIn ? 'income' : 'expense';
+
   // Precisa parecer compra: menciona compra/débito/aprovação ou o valor com R$
+  // (Pix já se identifica sozinho pelo texto "pix enviado/recebido".)
   const looksLikePurchase =
+    kind === 'pix' ||
     /compra|aprovad|d[eé]bito|pagamento|cart[aã]o/i.test(fullText);
   if (!looksLikePurchase) return null;
 
@@ -135,9 +156,32 @@ export function parseNotificationPurchase(
   const amount = parseBRLAmount(amountMatch[1]);
   if (isNaN(amount) || amount <= 0) return null;
 
-  // 3. Estabelecimento: texto antes do valor, limpo dos prefixos
+  // 3. Estabelecimento: texto antes do valor, limpo dos prefixos.
+  // No Pix, tenta extrair o nome da pessoa após "para"/"de"
+  // ("Pix enviado para Maria R$ 50,00" -> "Maria").
   const beforeAmount = fullText.slice(0, amountMatch.index ?? 0).trim();
-  const merchant = cleanMerchant(beforeAmount);
+  let merchant = cleanMerchant(beforeAmount);
+  if (kind === 'pix') {
+    // Nome antes do valor: "Pix enviado para Maria R$ 50,00" -> "Maria"
+    const pixNameMatch = fullText.match(
+      /\bpix\s+(?:enviado\s+para|recebido\s+de)\s+([^$]+?)(?:\s+R\$|\s*$)/i
+    );
+    let pixName = pixNameMatch?.[1]
+      ?.replace(/\s*[-•·].*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // Nome depois do valor (formato Itaú etc.): "Você enviou R$ 25,90 via Pix para Ana Souza"
+    if (!pixName) {
+      const afterAmountMatch = fullText.match(
+        /R\$\s*[\d.,]+\s*(?:via\s+pix\s+)?(?:para|de)\s+([A-Za-zÀ-ú][A-Za-zÀ-ú' ]*?)(?:\s*[-•·].*|\s*$)/i
+      );
+      pixName = afterAmountMatch?.[1]?.replace(/\s+/g, ' ').trim();
+    }
+    if (pixName && pixName.length >= 2) merchant = pixName;
+    // Pix sem nome de pessoa ("Pix enviado R$ 10,00"): não dá para registrar
+    // nada útil — descarta em vez de mostrar "Pix enviado" como recebedor.
+    if (/^pix\s+(enviado|recebido)$/i.test(merchant)) return null;
+  }
   if (!merchant || merchant.length < 2) return null;
 
   // 4. Parcelamento (opcional)
@@ -159,11 +203,13 @@ export function parseNotificationPurchase(
     amount,
     merchant,
     date,
-    installments,
+    installments: kind === 'pix' ? undefined : installments,
     bankId: bank.bankId,
     bankName: bank.bankName,
-    dedupeKey: buildDedupeKey(merchant, amount, date),
+    dedupeKey: buildDedupeKey(merchant, amount, date, direction),
     rawText: fullText,
+    kind,
+    direction,
   };
 }
 
@@ -182,8 +228,9 @@ const MERCHANT_CATEGORY_RULES: Array<{ test: RegExp; categoryId: string }> = [
   { test: /steam|playstation|xbox|nintendo|epic\s*games/i, categoryId: 'cat_leisure' },
 ];
 
-/** Sugere uma categoria pelo nome do estabelecimento. Fallback: Necessidades. */
-export function suggestCategoryId(merchant: string): string {
+/** Sugere uma categoria pelo nome do estabelecimento. Fallback: Necessidades. Pix recebido sugere Transferência Recebida. */
+export function suggestCategoryId(merchant: string, direction: 'expense' | 'income' = 'expense'): string {
+  if (direction === 'income') return 'inc_transfer';
   for (const rule of MERCHANT_CATEGORY_RULES) {
     if (rule.test.test(merchant)) return rule.categoryId;
   }

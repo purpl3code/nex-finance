@@ -462,8 +462,10 @@ export const useFinance = () => {
         status: 'pending',
         dedupeKey: purchase.dedupeKey,
         installments: purchase.installments,
-        suggestedCategoryId: suggestCategoryId(purchase.merchant),
+        suggestedCategoryId: suggestCategoryId(purchase.merchant, purchase.direction),
         detectedAt: Date.now(),
+        kind: purchase.kind,
+        direction: purchase.direction,
       });
     }
 
@@ -475,6 +477,8 @@ export const useFinance = () => {
   /**
    * Confirma uma compra pendente: registra a transação (conta ou cartão,
    * com parcelamento quando houver) e marca a sugestão como confirmada.
+   * Pix recebido vira entrada na conta; Pix enviado e compra no cartão
+   * viram saída (cartão só para compra, nunca para Pix).
    */
   const confirmPendingPurchase = useCallback((
     purchase: PendingPurchase,
@@ -485,7 +489,19 @@ export const useFinance = () => {
     }
   ) => {
     const generatedKey = pendingPurchaseGeneratedKey(purchase.dedupeKey);
-    if (options.destination.type === 'card') {
+    if (purchase.direction === 'income') {
+      addTransaction({
+        type: 'income',
+        amount: purchase.amount,
+        date: purchase.date,
+        categoryId: options.categoryId,
+        accountId: options.destination.type === 'account'
+          ? options.destination.accountId
+          : '',
+        description: `Pix recebido de ${purchase.merchant}`,
+        generatedKey,
+      });
+    } else if (options.destination.type === 'card') {
       // Mesmo critério da importação de fatura (CreditCardManager): o valor
       // da notificação é o valor da parcela; o total é parcela × nº de parcelas.
       const totalInstallments = options.installments || purchase.installments?.total || 1;
@@ -504,7 +520,9 @@ export const useFinance = () => {
         date: purchase.date,
         categoryId: options.categoryId,
         accountId: options.destination.accountId,
-        description: purchase.merchant,
+        description: purchase.kind === 'pix'
+          ? `Pix enviado para ${purchase.merchant}`
+          : purchase.merchant,
         generatedKey,
       });
     }
