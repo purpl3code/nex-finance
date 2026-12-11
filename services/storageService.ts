@@ -4,7 +4,7 @@ import { STORAGE_KEY, INITIAL_CATEGORIES, INITIAL_ACCOUNTS } from '../constants'
 import { LocalStorageAdapter } from './storageAdapter';
 import { format, parseISO, addMonths } from 'date-fns';
 
-export const CURRENT_VERSION = 13;
+export const CURRENT_VERSION = 14;
 
 const DEFAULT_DATA: AppData = {
   version: CURRENT_VERSION,
@@ -23,6 +23,7 @@ const DEFAULT_DATA: AppData = {
   investmentMovements: [],
   goals: [],
   debts: [],
+  pendingPurchases: [],
 };
 
 // We use the adapter instead of direct localStorage calls
@@ -167,6 +168,13 @@ export const StorageService = {
               return { ...tx, date: repairedDateStr };
             });
           }
+        }
+
+        // V13 -> V14 Migration (Pending Purchases from bank notifications)
+        if (parsed.version < 14) {
+          parsed.pendingPurchases = Array.isArray(parsed.pendingPurchases)
+            ? parsed.pendingPurchases
+            : [];
         }
 
         parsed.version = CURRENT_VERSION;

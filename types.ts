@@ -215,6 +215,25 @@ export interface Debt {
   createdAt: number;
 }
 
+// --- Notification Listener Types (compras detectadas via notificação do banco) ---
+
+export type PendingPurchaseStatus = 'pending' | 'confirmed' | 'dismissed';
+
+export interface PendingPurchase {
+  id: string;
+  amount: number; // Valor da compra (parcela, quando houver parcelamento)
+  merchant: string; // Estabelecimento (ex.: "IFood", "Mercado Livre")
+  date: string; // YYYY-MM-DD (data da notificação)
+  sourceApp: string; // Pacote Android do banco (ex.: "com.nu.production")
+  sourceBankName?: string; // Nome amigável do banco (ex.: "Nubank")
+  rawText: string; // Texto original da notificação (para depuração)
+  status: PendingPurchaseStatus;
+  dedupeKey: string; // `${merchant normalizado}|${valor em centavos}|${data}` — evita duplicados
+  installments?: { current: number; total: number };
+  suggestedCategoryId?: string; // Categoria sugerida por regras simples de estabelecimento
+  detectedAt: number; // timestamp da detecção
+}
+
 // -------------------------
 
 export interface AppData {
@@ -228,6 +247,9 @@ export interface AppData {
   transfers: Transfer[];
   recurringRules: RecurringRule[];
   budgets: Budget[];
+
+  // Compras detectadas via notificação do banco, aguardando confirmação
+  pendingPurchases?: PendingPurchase[];
   
   // Investments
   investmentAccounts: InvestmentAccount[];

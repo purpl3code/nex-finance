@@ -1,8 +1,10 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Transaction, Category, Account, DashboardStats, FilterState, ChartDataPoint, CreditCard, CreditCardTransaction, CreditCardInvoice, Transfer, RecurringRule, Budget, InvestmentAccount, Asset, Position, InvestmentMovement, Goal, Debt } from '../types';
+import { Transaction, Category, Account, DashboardStats, FilterState, ChartDataPoint, CreditCard, CreditCardTransaction, CreditCardInvoice, Transfer, RecurringRule, Budget, InvestmentAccount, Asset, Position, InvestmentMovement, Goal, Debt, PendingPurchase } from '../types';
 import { StorageService, CURRENT_VERSION } from '../services/storageService';
 import { SyncService } from '../services/syncService';
+import { NotificationListenerService } from '../services/notificationListenerService';
+import { parseNotificationPurchase, suggestCategoryId } from '../utils/notificationParser';
 import { useAuth } from './useAuth';
 import { calculateAllBalances, calculateSpendingMap } from '../selectors';
 import { endOfMonth, eachDayOfInterval, format, lastDayOfMonth, getDay, getDaysInMonth, parseISO, addMonths } from 'date-fns';
@@ -34,6 +36,9 @@ export const useFinance = () => {
   // Debts State
   const [debts, setDebts] = useState<Debt[]>([]);
 
+  // Pending Purchases State (compras detectadas via notificação do banco)
+  const [pendingPurchases, setPendingPurchases] = useState<PendingPurchase[]>([]);
+
   const [loading, setLoading] = useState(true);
 
   // --- PERSISTENCE ---
@@ -57,6 +62,7 @@ export const useFinance = () => {
     setInvestmentMovements(data.investmentMovements || []);
     setGoals(data.goals || []);
     setDebts(data.debts || []);
+    setPendingPurchases(data.pendingPurchases || []);
     setLoading(false);
 
     // Then try to sync with cloud (if logged in)
@@ -80,6 +86,7 @@ export const useFinance = () => {
         setInvestmentMovements(newData.investmentMovements || []);
         setGoals(newData.goals || []);
         setDebts(newData.debts || []);
+        setPendingPurchases(newData.pendingPurchases || []);
       }
     });
   }, [session]);
@@ -103,7 +110,8 @@ export const useFinance = () => {
         positions,
         investmentMovements,
         goals,
-        debts
+        debts,
+        pendingPurchases
       };
       
       // Use SyncService to save locally AND trigger cloud sync
@@ -390,7 +398,128 @@ export const useFinance = () => {
     touchData();
   }, [touchData]);
 
+  // --- Pending Purchases (compras detectadas via notificação do banco) ---
 
+  /** Chave de idempotência de uma compra detectada (evita registrar 2x). */
+  const pendingPurchaseGeneratedKey = (dedupeKey: string) => `notif_${dedupeKey}`;
+
+  const addPendingPurchases = useCallback((items: PendingPurchase[]) => {
+    if (items.length === 0) return;
+    setPendingPurchases(prev => {
+      const knownKeys = new Set(prev.map(p => p.dedupeKey));
+      const fresh = items.filter(p => !knownKeys.has(p.dedupeKey));
+      if (fresh.length === 0) return prev;
+      return [...fresh, ...prev];
+    });
+    touchData();
+  }, [touchData]);
+
+  /**
+   * Lê a caixa de entrada do serviço nativo, converte cada notificação
+   * em PendingPurchase (deduplicando por dedupeKey e por generatedKey de
+   * transações já registradas) e limpa a caixa nativa do que foi importado.
+   */
+  const syncPendingPurchasesFromNative = useCallback(async (): Promise<number> => {
+    const raw = await NotificationListenerService.fetchPendingPurchases();
+    if (raw.length === 0) return 0;
+
+    const parsed = raw
+      .map(item => {
+        const purchase = parseNotificationPurchase(item.packageName, item.title, item.text, item.postedAt);
+        if (!purchase) return null;
+        return {
+          parsed: purchase,
+          nativeId: item.id,
+          packageName: item.packageName,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+    if (parsed.length === 0) {
+      // Nada era compra de verdade: limpa a caixa nativa mesmo assim.
+      for (const item of raw) await NotificationListenerService.clearPendingPurchase(item.id);
+      return 0;
+    }
+
+    // Deduplica contra o que já existe (pendentes + já registrados via generatedKey)
+    const alreadyRegistered = new Set<string>();
+    transactions.forEach(t => { if (t.generatedKey) alreadyRegistered.add(t.generatedKey); });
+    creditCardTransactions.forEach(t => { if (t.generatedKey) alreadyRegistered.add(t.generatedKey); });
+    pendingPurchases.forEach(p => alreadyRegistered.add(pendingPurchaseGeneratedKey(p.dedupeKey)));
+
+    const toAdd: PendingPurchase[] = [];
+    for (const { parsed: purchase, packageName } of parsed) {
+      if (alreadyRegistered.has(pendingPurchaseGeneratedKey(purchase.dedupeKey))) continue;
+      alreadyRegistered.add(pendingPurchaseGeneratedKey(purchase.dedupeKey));
+      toAdd.push({
+        id: crypto.randomUUID(),
+        amount: purchase.amount,
+        merchant: purchase.merchant,
+        date: purchase.date,
+        sourceApp: packageName,
+        sourceBankName: purchase.bankName,
+        rawText: purchase.rawText,
+        status: 'pending',
+        dedupeKey: purchase.dedupeKey,
+        installments: purchase.installments,
+        suggestedCategoryId: suggestCategoryId(purchase.merchant),
+        detectedAt: Date.now(),
+      });
+    }
+
+    if (toAdd.length > 0) addPendingPurchases(toAdd);
+    for (const item of raw) await NotificationListenerService.clearPendingPurchase(item.id);
+    return toAdd.length;
+  }, [transactions, creditCardTransactions, pendingPurchases, addPendingPurchases]);
+
+  /**
+   * Confirma uma compra pendente: registra a transação (conta ou cartão,
+   * com parcelamento quando houver) e marca a sugestão como confirmada.
+   */
+  const confirmPendingPurchase = useCallback((
+    purchase: PendingPurchase,
+    options: {
+      categoryId: string;
+      destination: { type: 'account'; accountId: string } | { type: 'card'; cardId: string };
+      installments?: number;
+    }
+  ) => {
+    const generatedKey = pendingPurchaseGeneratedKey(purchase.dedupeKey);
+    if (options.destination.type === 'card') {
+      // Mesmo critério da importação de fatura (CreditCardManager): o valor
+      // da notificação é o valor da parcela; o total é parcela × nº de parcelas.
+      const totalInstallments = options.installments || purchase.installments?.total || 1;
+      addCreditCardTransaction({
+        cardId: options.destination.cardId,
+        amount: totalInstallments > 1 ? purchase.amount * totalInstallments : purchase.amount,
+        date: purchase.date,
+        categoryId: options.categoryId,
+        description: purchase.merchant,
+        generatedKey,
+      }, totalInstallments, 1, totalInstallments);
+    } else {
+      addTransaction({
+        type: 'expense',
+        amount: purchase.amount,
+        date: purchase.date,
+        categoryId: options.categoryId,
+        accountId: options.destination.accountId,
+        description: purchase.merchant,
+        generatedKey,
+      });
+    }
+    setPendingPurchases(prev => prev.map(p =>
+      p.id === purchase.id ? { ...p, status: 'confirmed' as const } : p
+    ));
+    touchData();
+  }, [addTransaction, addCreditCardTransaction, touchData]);
+
+  const dismissPendingPurchase = useCallback((id: string) => {
+    setPendingPurchases(prev => prev.map(p =>
+      p.id === id ? { ...p, status: 'dismissed' as const } : p
+    ));
+    touchData();
+  }, [touchData]);
 
   // New: Edit Credit Card Transaction
   const editCreditCardTransaction = useCallback((id: string, updates: Partial<CreditCardTransaction>) => {
@@ -1071,6 +1200,7 @@ export const useFinance = () => {
     creditCards, creditCardTransactions, investmentAccounts, assets, positions, investmentMovements,
     goals,
     debts,
+    pendingPurchases,
     loading,
     
     // Actions
@@ -1082,6 +1212,7 @@ export const useFinance = () => {
     addCreditCard, editCreditCard, deleteCreditCard,
     addCreditCardTransaction, editCreditCardTransaction, deleteCreditCardTransaction, addCreditCardRefund,
     payInvoice, anticipatePayment,
+    syncPendingPurchasesFromNative, confirmPendingPurchase, dismissPendingPurchase,
     addInvestmentAccount, deleteInvestmentAccount, addAsset, addInvestmentMovement,
     commitRecurringTransactions,
     
