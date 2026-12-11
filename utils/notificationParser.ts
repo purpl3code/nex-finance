@@ -70,7 +70,6 @@ const MERCHANT_PREFIXES = [
   /^debito\s+(em|no|na)?\s*/i,
   /^pix\s+enviado\s+(para\s+)?/i,
   /^pix\s+recebido\s+(de\s+)?/i,
-  /^pix\s+(enviado|recebido)\s*/i,
 ];
 
 function parseBRLAmount(raw: string): number {
@@ -81,8 +80,14 @@ function parseBRLAmount(raw: string): number {
 
 function cleanMerchant(raw: string): string {
   let merchant = raw.trim();
-  for (const prefix of MERCHANT_PREFIXES) {
-    merchant = merchant.replace(prefix, '').trim();
+  // Repete até estabilizar: título + texto da notificação podem duplicar
+  // o prefixo ("Compra aprovada Compra aprovada em IFOOD...").
+  let prev = '';
+  while (prev !== merchant) {
+    prev = merchant;
+    for (const prefix of MERCHANT_PREFIXES) {
+      merchant = merchant.replace(prefix, '').trim();
+    }
   }
   // Remove sujeira comum no fim: " - final 1234", " • cartão final 1234", " (parcela ...)"
   merchant = merchant
@@ -157,14 +162,25 @@ export function parseNotificationPurchase(
   const beforeAmount = fullText.slice(0, amountMatch.index ?? 0).trim();
   let merchant = cleanMerchant(beforeAmount);
   if (kind === 'pix') {
+    // Nome antes do valor: "Pix enviado para Maria R$ 50,00" -> "Maria"
     const pixNameMatch = fullText.match(
-      /\bpix\s+(?:enviado\s+para|recebido\s+de)\s+([^R$]+?)(?:\s+R\$|\s*$)/i
+      /\bpix\s+(?:enviado\s+para|recebido\s+de)\s+([^$]+?)(?:\s+R\$|\s*$)/i
     );
-    const pixName = pixNameMatch?.[1]
+    let pixName = pixNameMatch?.[1]
       ?.replace(/\s*[-•·].*$/, '')
       .replace(/\s+/g, ' ')
       .trim();
+    // Nome depois do valor (formato Itaú etc.): "Você enviou R$ 25,90 via Pix para Ana Souza"
+    if (!pixName) {
+      const afterAmountMatch = fullText.match(
+        /R\$\s*[\d.,]+\s*(?:via\s+pix\s+)?(?:para|de)\s+([A-Za-zÀ-ú][A-Za-zÀ-ú' ]*?)(?:\s*[-•·].*|\s*$)/i
+      );
+      pixName = afterAmountMatch?.[1]?.replace(/\s+/g, ' ').trim();
+    }
     if (pixName && pixName.length >= 2) merchant = pixName;
+    // Pix sem nome de pessoa ("Pix enviado R$ 10,00"): não dá para registrar
+    // nada útil — descarta em vez de mostrar "Pix enviado" como recebedor.
+    if (/^pix\s+(enviado|recebido)$/i.test(merchant)) return null;
   }
   if (!merchant || merchant.length < 2) return null;
 
