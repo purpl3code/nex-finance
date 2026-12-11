@@ -249,7 +249,7 @@ export interface AppData {
   budgets: Budget[];
 
   // Compras detectadas via notificação do banco, aguardando confirmação
-  pendingPurchases: PendingPurchase[];
+  pendingPurchases?: PendingPurchase[];
   
   // Investments
   investmentAccounts: InvestmentAccount[];
