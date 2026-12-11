@@ -74,7 +74,7 @@ public class NexNotificationListenerService extends NotificationListenerService 
         String titleStr = title != null ? title.toString() : "";
         String textStr = text.toString();
         // Só vale a pena guardar notificações com valor em reais; o parser
-        // em JS descarta o que não for compra (fatura, Pix, saldo...).
+        // em JS descarta o que não for compra nem Pix (fatura, saldo...).
         if (!textStr.contains("R$") && !titleStr.contains("R$")) return;
 
         storePurchase(packageName, titleStr, textStr, sbn.getPostTime());

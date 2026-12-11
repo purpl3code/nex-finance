@@ -222,16 +222,20 @@ export type PendingPurchaseStatus = 'pending' | 'confirmed' | 'dismissed';
 export interface PendingPurchase {
   id: string;
   amount: number; // Valor da compra (parcela, quando houver parcelamento)
-  merchant: string; // Estabelecimento (ex.: "IFood", "Mercado Livre")
+  merchant: string; // Estabelecimento (ex.: "IFood", "Mercado Livre") ou pessoa do Pix
   date: string; // YYYY-MM-DD (data da notificação)
   sourceApp: string; // Pacote Android do banco (ex.: "com.nu.production")
   sourceBankName?: string; // Nome amigável do banco (ex.: "Nubank")
   rawText: string; // Texto original da notificação (para depuração)
   status: PendingPurchaseStatus;
-  dedupeKey: string; // `${merchant normalizado}|${valor em centavos}|${data}` — evita duplicados
+  dedupeKey: string; // `${merchant normalizado}|${valor em centavos}|${data}|${direction}` — evita duplicados
   installments?: { current: number; total: number };
   suggestedCategoryId?: string; // Categoria sugerida por regras simples de estabelecimento
   detectedAt: number; // timestamp da detecção
+  /** Origem da detecção: compra no cartão ou Pix. */
+  kind: 'purchase' | 'pix';
+  /** Pix enviado = saída (expense); Pix recebido = entrada (income). Compra no cartão é sempre saída. */
+  direction: 'expense' | 'income';
 }
 
 // -------------------------

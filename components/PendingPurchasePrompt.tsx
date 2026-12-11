@@ -41,28 +41,30 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
   onConfirm,
   onDismiss,
 }) => {
-  const expenseCategories = categories.filter(c => c.kind === 'expense' && !c.isArchived);
+  const isIncome = purchase.direction === 'income';
+  const isPix = purchase.kind === 'pix';
+  const availableCategories = categories.filter(c => c.kind === (isIncome ? 'income' : 'expense') && !c.isArchived);
   const [categoryId, setCategoryId] = useState(
-    purchase.suggestedCategoryId && expenseCategories.some(c => c.id === purchase.suggestedCategoryId)
+    purchase.suggestedCategoryId && availableCategories.some(c => c.id === purchase.suggestedCategoryId)
       ? purchase.suggestedCategoryId
-      : expenseCategories[0]?.id ?? ''
+      : availableCategories[0]?.id ?? ''
   );
 
   const defaultDestination =
-    creditCards.length > 0
-      ? `card:${creditCards[0].id}`
-      : accounts.length > 0
+    isIncome || creditCards.length === 0
+      ? accounts.length > 0
         ? `account:${accounts[0].id}`
-        : '';
+        : ''
+      : `card:${creditCards[0].id}`;
 
   const [destination, setDestination] = useState(defaultDestination);
   const [installments, setInstallments] = useState(
     purchase.installments?.total ?? 1
   );
 
-  const isCard = destination.startsWith('card:');
+  const isCard = !isIncome && destination.startsWith('card:');
   const destinationGroups = [
-    ...(creditCards.length > 0
+    ...(!isIncome && creditCards.length > 0
       ? [{
           label: 'Cartão de Crédito',
           options: creditCards.map(card => ({ value: `card:${card.id}`, label: `💳 ${card.name}` })),
@@ -75,6 +77,15 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
         }]
       : []),
   ];
+
+  const title = isPix
+    ? isIncome ? 'Pix recebido detectado' : 'Pix enviado detectado'
+    : 'Compra detectada';
+  const subtitle = isPix
+    ? isIncome
+      ? `Detectamos um Pix recebido${purchase.sourceBankName ? ` no ${purchase.sourceBankName}` : ''} de:`
+      : `Detectamos um Pix enviado${purchase.sourceBankName ? ` no ${purchase.sourceBankName}` : ''} para:`
+    : `Detectamos uma compra${purchase.sourceBankName ? ` no ${purchase.sourceBankName}` : ''}:`;
 
   const handleConfirm = () => {
     if (!categoryId || !destination) return;
@@ -96,7 +107,7 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
     <ModalShell
       isOpen
       onClose={() => onDismiss(purchase.id)}
-      title="Compra detectada"
+      title={title}
     >
       <ModalBody>
         <div className="space-y-5">
@@ -106,28 +117,30 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-sm text-slate-300">
-                Detectamos uma compra{purchase.sourceBankName ? ` no ${purchase.sourceBankName}` : ''}:
+                {subtitle}
               </p>
               <p className="text-lg font-bold text-white truncate">{purchase.merchant}</p>
               <p className="text-2xl font-extrabold text-white mt-1">{formatBRL(purchase.amount)}</p>
               <p className="text-xs text-slate-400 mt-1">
                 {formatDate(purchase.date)}
-                {purchase.installments && purchase.installments.total > 1
-                  ? ` • Parcela ${purchase.installments.current} de ${purchase.installments.total}`
-                  : ' • À vista'}
+                {isIncome
+                  ? ' • Entrada'
+                  : purchase.installments && purchase.installments.total > 1
+                    ? ` • Parcela ${purchase.installments.current} de ${purchase.installments.total}`
+                    : ' • À vista'}
               </p>
             </div>
           </div>
 
           <p className="text-sm text-slate-300">
-            Quer registrar essa compra?
+            {isIncome ? 'Quer registrar essa entrada?' : 'Quer registrar essa compra?'}
           </p>
 
           <GlassSelect
             label="Categoria"
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
-            options={expenseCategories.map(cat => ({
+            options={availableCategories.map(cat => ({
               value: cat.id,
               label: `${cat.emoji} ${cat.name}`,
             }))}

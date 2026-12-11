@@ -52,15 +52,16 @@ export const NotificationPermissionCard: React.FC = () => {
             : !isNativeAndroid
               ? 'Disponível apenas no app Android.'
               : enabled
-                ? 'Ativado — o app pode detectar compras do cartão.'
-                : 'Desativado — ative para detectar compras automaticamente.'}
+                ? 'Ativado — o app pode detectar compras do cartão e Pix.'
+                : 'Desativado — ative para detectar compras e Pix automaticamente.'}
         </span>
       </div>
 
       <p className="text-sm text-slate-300 leading-relaxed">
-        Ao comprar no cartão, o Nex Finance lê a notificação do banco e, na
-        próxima vez que você abrir o app, pergunta se quer registrar a compra
-        — sem digitar nada.
+        Ao comprar no cartão ou enviar/receber um Pix, o Nex Finance lê a
+        notificação do banco e, na próxima vez que você abrir o app, pergunta
+        se quer registrar — sem digitar nada. Pix enviado vira saída e Pix
+        recebido vira entrada.
       </p>
 
       <div className="flex items-start gap-2 text-xs text-slate-400 bg-white/5 px-4 py-3 rounded-xl border border-white/10">
