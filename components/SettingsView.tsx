@@ -19,10 +19,11 @@ import { PageShell } from './ui/PageShell';
 import { PageHeader } from './ui/PageHeader';
 import { ThemeSelector } from './ThemeSelector';
 import { CategoryManager } from './CategoryManager';
+import { NotificationPermissionCard } from './NotificationPermissionCard';
 import { 
   Download, Upload, AlertTriangle, 
   Trash2, ShieldAlert, History,
-  User, Camera, Palette, Cloud, LogOut, Tag, ChevronDown
+  User, Camera, Palette, Cloud, LogOut, Tag, ChevronDown, BellRing
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -370,6 +371,15 @@ export const SettingsView: React.FC = () => {
            </div>
            <GlassButton onClick={() => setIsCatManagerOpen(true)} className="w-full sm:w-auto">Gerenciar Categorias</GlassButton>
         </div>
+      </SectionCard>
+
+      {/* 0.8 NOTIFICATION LISTENER (compras automáticas via notificação do banco) */}
+      <SectionCard
+        title="Compras Automáticas"
+        description="Detecte compras no cartão pelas notificações do banco e registre com um toque."
+        icon={<BellRing size={24} />}
+      >
+        <NotificationPermissionCard />
       </SectionCard>
 
       {/* CLOUD SYNC */}

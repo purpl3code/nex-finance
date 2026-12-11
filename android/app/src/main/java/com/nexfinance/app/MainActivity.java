@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeUpdaterPlugin.class);
+        registerPlugin(NotificationListenerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

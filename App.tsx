@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { Dashboard } from './components/Dashboard';
 import { DashboardGroup, DashboardLayoutMenu, DashboardLayoutMode, DashboardSection } from './components/DashboardLayoutMenu';
 import { UpdateNotificationMenu } from './components/UpdateNotificationMenu';
+import { PendingPurchasePrompt } from './components/PendingPurchasePrompt';
 import { TransactionList } from './components/TransactionList';
 import { TransactionForm } from './components/TransactionForm';
 import { AccountList } from './components/AccountList';
@@ -124,6 +125,11 @@ const App: React.FC = () => {
     addCreditCardRefund,
     payInvoice,
     anticipatePayment,
+    // Pending Purchases (notificação do banco)
+    pendingPurchases,
+    syncPendingPurchasesFromNative,
+    confirmPendingPurchase,
+    dismissPendingPurchase,
     addRecurringRule,
     editRecurringRule,
     deleteRecurringRule,
@@ -198,6 +204,20 @@ const App: React.FC = () => {
     }, 4000);
     return () => clearTimeout(timer);
   }, []);
+
+  // Sync de compras detectadas via notificação do banco: ao abrir o app
+  // (e ao voltar para ele), importa o que o serviço nativo capturou.
+  const syncPendingRef = React.useRef(syncPendingPurchasesFromNative);
+  syncPendingRef.current = syncPendingPurchasesFromNative;
+  useEffect(() => {
+    if (dataLoading) return;
+    void syncPendingRef.current();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void syncPendingRef.current();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [dataLoading]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -783,6 +803,22 @@ const App: React.FC = () => {
           currentYear={filters.year}
         />
       </ModalShell>
+
+      {/* Compra detectada via notificação do banco (mostra uma por vez) */}
+      {(() => {
+        const nextPending = pendingPurchases.find(p => p.status === 'pending');
+        if (!nextPending) return null;
+        return (
+          <PendingPurchasePrompt
+            purchase={nextPending}
+            categories={categories}
+            accounts={accounts}
+            creditCards={creditCards}
+            onConfirm={confirmPendingPurchase}
+            onDismiss={dismissPendingPurchase}
+          />
+        );
+      })()}
 
       <MobileFab
         visible={activeTab === 'dashboard' && !isModalOpen}
