@@ -40,6 +40,7 @@ export const useFinance = () => {
 
   // Pending Purchases State (compras detectadas via notificação do banco)
   const [pendingPurchases, setPendingPurchases] = useState<PendingPurchase[]>([]);
+  const pendingPurchaseSyncInFlight = useRef(false);
 
   // schema v15: tombstones de exclusões (merge por entidade no sync)
   const [deletedIds, setDeletedIds] = useState<DeletedId[]>([]);
@@ -435,58 +436,82 @@ export const useFinance = () => {
    * transações já registradas) e limpa a caixa nativa do que foi importado.
    */
   const syncPendingPurchasesFromNative = useCallback(async (): Promise<number> => {
-    const raw = await NotificationListenerService.fetchPendingPurchases();
-    if (raw.length === 0) return 0;
+    if (pendingPurchaseSyncInFlight.current) return 0;
+    pendingPurchaseSyncInFlight.current = true;
+    try {
+      const raw = await NotificationListenerService.fetchPendingPurchases();
+      if (raw.length === 0) return 0;
 
-    const parsed = raw
-      .map(item => {
-        const purchase = parseNotificationPurchase(item.packageName, item.title, item.text, item.postedAt);
-        if (!purchase) return null;
-        return {
-          parsed: purchase,
-          nativeId: item.id,
-          packageName: item.packageName,
-        };
-      })
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      const now = Date.now();
+      const oldestValidTime = now - 7 * 24 * 60 * 60 * 1000;
+      const candidates = raw.filter(item => item.postedAt >= oldestValidTime && item.postedAt <= now + 5 * 60 * 1000);
+      for (const item of raw) {
+        if (!candidates.includes(item)) await NotificationListenerService.clearPendingPurchase(item.id);
+      }
+      if (candidates.length === 0) return 0;
 
-    if (parsed.length === 0) {
-      // Nada era compra de verdade: limpa a caixa nativa mesmo assim.
-      for (const item of raw) await NotificationListenerService.clearPendingPurchase(item.id);
-      return 0;
-    }
+      const parsed = candidates
+        .map(item => {
+          const purchase = parseNotificationPurchase(item.packageName, item.title, item.text, item.postedAt);
+          if (!purchase) return null;
+          return {
+            parsed: purchase,
+            nativeId: item.id,
+            packageName: item.packageName,
+          };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-    // Deduplica contra o que já existe (pendentes + já registrados via generatedKey)
-    const alreadyRegistered = new Set<string>();
-    transactions.forEach(t => { if (t.generatedKey) alreadyRegistered.add(t.generatedKey); });
-    creditCardTransactions.forEach(t => { if (t.generatedKey) alreadyRegistered.add(t.generatedKey); });
-    pendingPurchases.forEach(p => alreadyRegistered.add(pendingPurchaseGeneratedKey(p.dedupeKey)));
+      if (parsed.length === 0) {
+        // Nada era compra de verdade: limpa a caixa nativa mesmo assim.
+        for (const item of candidates) await NotificationListenerService.clearPendingPurchase(item.id);
+        return 0;
+      }
 
-    const toAdd: PendingPurchase[] = [];
-    for (const { parsed: purchase, packageName } of parsed) {
-      if (alreadyRegistered.has(pendingPurchaseGeneratedKey(purchase.dedupeKey))) continue;
-      alreadyRegistered.add(pendingPurchaseGeneratedKey(purchase.dedupeKey));
-      toAdd.push({
-        id: crypto.randomUUID(),
-        amount: purchase.amount,
-        merchant: purchase.merchant,
-        date: purchase.date,
-        sourceApp: packageName,
-        sourceBankName: purchase.bankName,
-        rawText: purchase.rawText,
-        status: 'pending',
-        dedupeKey: purchase.dedupeKey,
-        installments: purchase.installments,
-        suggestedCategoryId: suggestCategoryId(purchase.merchant, purchase.direction),
-        detectedAt: Date.now(),
-        kind: purchase.kind,
-        direction: purchase.direction,
+      // Deduplica contra o que já existe (pendentes + já registrados via generatedKey)
+      const alreadyRegistered = new Set<string>();
+      transactions.forEach(t => { if (t.generatedKey) alreadyRegistered.add(t.generatedKey); });
+      creditCardTransactions.forEach(t => { if (t.generatedKey) alreadyRegistered.add(t.generatedKey); });
+      pendingPurchases.forEach(p => {
+        alreadyRegistered.add(pendingPurchaseGeneratedKey(p.dedupeKey));
+        alreadyRegistered.add(p.dedupeKey);
       });
-    }
 
-    if (toAdd.length > 0) addPendingPurchases(toAdd);
-    for (const item of raw) await NotificationListenerService.clearPendingPurchase(item.id);
-    return toAdd.length;
+      const toAdd: PendingPurchase[] = [];
+      for (const { parsed: purchase, packageName } of parsed) {
+        const newGeneratedKey = pendingPurchaseGeneratedKey(purchase.dedupeKey);
+        const legacyGeneratedKey = pendingPurchaseGeneratedKey(purchase.legacyDedupeKey);
+        if (
+          alreadyRegistered.has(newGeneratedKey)
+          || alreadyRegistered.has(legacyGeneratedKey)
+          || alreadyRegistered.has(purchase.legacyDedupeKey)
+        ) continue;
+        alreadyRegistered.add(newGeneratedKey);
+        alreadyRegistered.add(purchase.dedupeKey);
+        toAdd.push({
+          id: crypto.randomUUID(),
+          amount: purchase.amount,
+          merchant: purchase.merchant,
+          date: purchase.date,
+          sourceApp: packageName,
+          sourceBankName: purchase.bankName,
+          rawText: purchase.rawText,
+          status: 'pending',
+          dedupeKey: purchase.dedupeKey,
+          installments: purchase.installments,
+          suggestedCategoryId: suggestCategoryId(purchase.merchant, purchase.direction),
+          detectedAt: Date.now(),
+          kind: purchase.kind,
+          direction: purchase.direction,
+        });
+      }
+
+      if (toAdd.length > 0) addPendingPurchases(toAdd);
+      for (const item of candidates) await NotificationListenerService.clearPendingPurchase(item.id);
+      return toAdd.length;
+    } finally {
+      pendingPurchaseSyncInFlight.current = false;
+    }
   }, [transactions, creditCardTransactions, pendingPurchases, addPendingPurchases]);
 
   /**
@@ -500,14 +525,17 @@ export const useFinance = () => {
     options: {
       categoryId: string;
       destination: { type: 'account'; accountId: string } | { type: 'card'; cardId: string };
+      amount: number;
       installments?: number;
+      installmentCurrent?: number;
+      installmentAmountType?: 'total' | 'per-installment';
     }
   ) => {
     const generatedKey = pendingPurchaseGeneratedKey(purchase.dedupeKey);
     if (purchase.direction === 'income') {
       addTransaction({
         type: 'income',
-        amount: purchase.amount,
+        amount: options.amount,
         date: purchase.date,
         categoryId: options.categoryId,
         accountId: options.destination.type === 'account'
@@ -517,21 +545,24 @@ export const useFinance = () => {
         generatedKey,
       });
     } else if (options.destination.type === 'card') {
-      // Mesmo critério da importação de fatura (CreditCardManager): o valor
-      // da notificação é o valor da parcela; o total é parcela × nº de parcelas.
-      const totalInstallments = options.installments || purchase.installments?.total || 1;
+      const totalInstallments = Math.min(48, Math.max(1, options.installments || purchase.installments?.total || 1));
+      const installmentStart = Math.min(totalInstallments, Math.max(1, options.installmentCurrent || 1));
+      const remainingInstallments = totalInstallments - installmentStart + 1;
+      const totalAmount = options.installmentAmountType === 'per-installment'
+        ? options.amount * remainingInstallments
+        : options.amount * remainingInstallments / totalInstallments;
       addCreditCardTransaction({
         cardId: options.destination.cardId,
-        amount: totalInstallments > 1 ? purchase.amount * totalInstallments : purchase.amount,
+        amount: totalAmount,
         date: purchase.date,
         categoryId: options.categoryId,
         description: purchase.merchant,
         generatedKey,
-      }, totalInstallments, 1, totalInstallments);
+      }, remainingInstallments, installmentStart, totalInstallments);
     } else {
       addTransaction({
         type: 'expense',
-        amount: purchase.amount,
+        amount: options.amount,
         date: purchase.date,
         categoryId: options.categoryId,
         accountId: options.destination.accountId,

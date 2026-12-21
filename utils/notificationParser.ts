@@ -20,6 +20,8 @@ export interface ParsedNotificationPurchase {
   bankId: BankId;
   bankName: string;
   dedupeKey: string;
+  /** Chave anterior à v1.7.4, usada para não reimportar lançamentos antigos. */
+  legacyDedupeKey: string;
   rawText: string;
   /** Origem: compra no cartão ou Pix. */
   kind: 'purchase' | 'pix';
@@ -54,7 +56,7 @@ const SKIP_PATTERNS = [
   'compra cancelada', 'estorno', 'reembolso',
 ];
 
-const AMOUNT_RE = /R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})/;
+const AMOUNT_RE = /R\$\s*(\d+(?:\.\d{3})*,\d{2})/;
 const INSTALLMENT_DE_RE = /parcela\s+(\d{1,2})\s+de\s+(\d{1,2})/i;
 const INSTALLMENT_SLASH_RE = /(\d{1,2})\/(\d{1,2})/;
 const INSTALLMENT_X_RE = /em\s+(\d{1,2})\s*x\b/i;
@@ -110,6 +112,22 @@ function buildDedupeKey(merchant: string, amount: number, date: string, directio
   return `${normalizedMerchant}|${cents}|${date}|${direction}`;
 }
 
+function buildNotificationDedupeKey(
+  packageName: string,
+  fullText: string,
+  postedAt: number,
+  amount: number,
+  direction: 'expense' | 'income'
+): string {
+  const normalizedText = fullText
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `notification|${packageName}|${postedAt}|${Math.round(amount * 100)}|${direction}|${normalizedText}`;
+}
+
 function toLocalDateString(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -131,7 +149,11 @@ export function parseNotificationPurchase(
   const bank = BANK_PACKAGES[packageName];
   if (!bank) return null;
 
-  const fullText = `${title} ${text}`.replace(/\s+/g, ' ').trim();
+  const titleText = title.trim();
+  const bodyText = text.trim();
+  const fullText = (titleText === bodyText ? titleText : `${titleText} ${bodyText}`)
+    .replace(/\s+/g, ' ')
+    .trim();
   const lower = fullText.toLowerCase();
 
   // 1. Descarta o que não é compra
@@ -181,6 +203,13 @@ export function parseNotificationPurchase(
     // Pix sem nome de pessoa ("Pix enviado R$ 10,00"): não dá para registrar
     // nada útil — descarta em vez de mostrar "Pix enviado" como recebedor.
     if (/^pix\s+(enviado|recebido)$/i.test(merchant)) return null;
+  } else if (/^(compra|cart[aã]o(?:\s+de\s+cr[eé]dito)?|cr[eé]dito|d[eé]bito|aprovad[ao]|pagamento)$/i.test(merchant)) {
+    // Alguns bancos colocam o estabelecimento depois do valor:
+    // "Compra no cartão R$ 45,90 em Loja".
+    const afterAmount = fullText.slice((amountMatch.index ?? 0) + amountMatch[0].length).trim();
+    const afterMatch = afterAmount.match(/^(?:em|no|na|para|de)\s+(.+?)(?:\s+(?:no\s+cart[aã]o|cart[aã]o\s+final|parcela\s+\d+).*)?$/i)
+      ?? afterAmount.match(/^[-•·]\s*(.+)$/);
+    if (afterMatch?.[1]) merchant = cleanMerchant(afterMatch[1]);
   }
   if (!merchant || merchant.length < 2) return null;
 
@@ -206,7 +235,8 @@ export function parseNotificationPurchase(
     installments: kind === 'pix' ? undefined : installments,
     bankId: bank.bankId,
     bankName: bank.bankName,
-    dedupeKey: buildDedupeKey(merchant, amount, date, direction),
+    dedupeKey: buildNotificationDedupeKey(packageName, fullText, postedAt, amount, direction),
+    legacyDedupeKey: buildDedupeKey(merchant, amount, date, direction),
     rawText: fullText,
     kind,
     direction,

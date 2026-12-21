@@ -211,12 +211,17 @@ const App: React.FC = () => {
   syncPendingRef.current = syncPendingPurchasesFromNative;
   useEffect(() => {
     if (dataLoading) return;
-    void syncPendingRef.current();
-    const onVisible = () => {
+    const syncIfVisible = () => {
       if (document.visibilityState === 'visible') void syncPendingRef.current();
     };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    syncIfVisible();
+    document.addEventListener('visibilitychange', syncIfVisible);
+    // Detecta novas notificações enquanto o app continua aberto em primeiro plano.
+    const pollId = window.setInterval(syncIfVisible, 5000);
+    return () => {
+      document.removeEventListener('visibilitychange', syncIfVisible);
+      window.clearInterval(pollId);
+    };
   }, [dataLoading]);
 
   useEffect(() => {
@@ -818,10 +823,12 @@ const App: React.FC = () => {
         if (!nextPending) return null;
         return (
           <PendingPurchasePrompt
+            key={nextPending.id}
             purchase={nextPending}
             categories={categories}
             accounts={accounts}
             creditCards={creditCards}
+            pendingCount={pendingPurchases.filter(p => p.status === 'pending').length}
             onConfirm={confirmPendingPurchase}
             onDismiss={dismissPendingPurchase}
           />

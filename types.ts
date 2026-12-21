@@ -250,7 +250,7 @@ export interface PendingPurchase {
   sourceBankName?: string; // Nome amigável do banco (ex.: "Nubank")
   rawText: string; // Texto original da notificação (para depuração)
   status: PendingPurchaseStatus;
-  dedupeKey: string; // `${merchant normalizado}|${valor em centavos}|${data}|${direction}` — evita duplicados
+  dedupeKey: string; // Fingerprint da notificação e do horário — evita reimportar o mesmo aviso
   installments?: { current: number; total: number };
   suggestedCategoryId?: string; // Categoria sugerida por regras simples de estabelecimento
   detectedAt: number; // timestamp da detecção

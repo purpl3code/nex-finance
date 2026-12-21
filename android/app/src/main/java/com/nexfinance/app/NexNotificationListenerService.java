@@ -69,6 +69,8 @@ public class NexNotificationListenerService extends NotificationListenerService 
                 text = TextUtils.join(" ", lines);
             }
         }
+        // Alguns bancos colocam o conteúdo inteiro (inclusive o valor) no título.
+        if (text == null) text = title;
         if (text == null) return;
 
         String titleStr = title != null ? title.toString() : "";
