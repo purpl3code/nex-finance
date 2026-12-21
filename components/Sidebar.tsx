@@ -212,7 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       )}
 
       <aside className={`
-        flex flex-col glass-lg h-screen transition-all duration-300 border-r border-white/5
+        flex flex-col glass-lg h-screen transition-all duration-300 border-r border-white/5 border-t-0 border-b-0 border-l-0
         ${collapsed ? 'w-[76px]' : 'w-[272px]'}
         fixed md:relative z-40
         ${isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
@@ -252,7 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
         {/* Footer */}
         {!collapsed && (
-          <div className="p-4 border-t border-white/5 animate-in fade-in duration-500">
+          <div className="p-4 animate-in fade-in duration-500">
             <div className="flex items-center justify-center gap-1.5">
               <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ backgroundColor: 'rgb(var(--c-primary-500) / 0.7)' }} />
               <p className="text-[10px] text-slate-600 font-semibold tracking-wider">{APP_VERSION} · Nex Finance</p>

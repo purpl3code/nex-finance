@@ -40,29 +40,22 @@ export const NotificationPermissionCard: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 text-sm text-white/50 bg-white/5 px-4 py-3 rounded-xl border border-white/10">
-        <div
-          className={`w-2 h-2 rounded-full shadow-lg ${
-            enabled ? 'bg-emerald-500 shadow-emerald-500/50' : 'bg-amber-500 shadow-amber-500/50'
-          }`}
-        />
-        <span>
-          {checking
-            ? 'Verificando permissão...'
-            : !isNativeAndroid
-              ? 'Disponível apenas no app Android.'
+      {isNativeAndroid && (
+        <div className="flex items-center gap-3 text-sm text-white/50 bg-white/5 px-4 py-3 rounded-xl border border-white/10">
+          <div
+            className={`w-2 h-2 rounded-full shadow-lg ${
+              enabled ? 'bg-emerald-500 shadow-emerald-500/50' : 'bg-amber-500 shadow-amber-500/50'
+            }`}
+          />
+          <span>
+            {checking
+              ? 'Verificando permissão...'
               : enabled
                 ? 'Ativado — o app pode detectar compras do cartão e Pix.'
                 : 'Desativado — ative para detectar compras e Pix automaticamente.'}
-        </span>
-      </div>
-
-      <p className="text-sm text-slate-300 leading-relaxed">
-        Ao comprar no cartão ou enviar/receber um Pix, o Nex Finance lê a
-        notificação do banco e, na próxima vez que você abrir o app, pergunta
-        se quer registrar — sem digitar nada. Pix enviado vira saída e Pix
-        recebido vira entrada.
-      </p>
+          </span>
+        </div>
+      )}
 
       <div className="flex items-start gap-2 text-xs text-slate-400 bg-white/5 px-4 py-3 rounded-xl border border-white/10">
         <ShieldCheck size={16} className="shrink-0 mt-0.5 text-emerald-400" />

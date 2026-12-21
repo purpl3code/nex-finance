@@ -21,8 +21,8 @@ const ScopeBadge: React.FC<{ scope: ApiKeyScope }> = ({ scope }) => (
 );
 
 /**
- * Configurações → Integrações → Muse.
- * Gera a chave de API do próprio usuário para conectar no Muse: o texto
+ * Configurações → Integrações.
+ * Gera a chave de API do próprio usuário para conectar serviços de IA: o texto
  * puro aparece uma única vez; no servidor fica só o hash. Listar mostra
  * prefixo/escopos/uso; revogar tem efeito imediato.
  */
@@ -32,7 +32,7 @@ export const ClaudeIntegrationCard: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [name, setName] = useState('Muse');
+  const [name, setName] = useState('Integração IA');
   const [scopes, setScopes] = useState<ApiKeyScope[]>(['read', 'write']);
   const [creating, setCreating] = useState(false);
   const [createdKey, setCreatedKey] = useState<CreatedApiKey | null>(null);
@@ -64,7 +64,7 @@ export const ClaudeIntegrationCard: React.FC = () => {
     }
     setCreating(true);
     try {
-      const created = await ApiKeyService.create(name.trim() || 'Muse', scopes);
+      const created = await ApiKeyService.create(name.trim() || 'Integração IA', scopes);
       setCreatedKey(created);
       setError(null);
       await refresh();
@@ -80,14 +80,14 @@ export const ClaudeIntegrationCard: React.FC = () => {
     if (!createdKey) return;
     try {
       await navigator.clipboard.writeText(createdKey.apiKey);
-      toast.success('Chave copiada. Cole no Muse pelo fluxo seguro de credenciais.');
+      toast.success('Chave copiada. Adicione-a ao serviço de IA pelo fluxo seguro de credenciais.');
     } catch {
       toast.error('Não consegui copiar automaticamente — selecione a chave e copie manualmente.');
     }
   };
 
   const handleRevoke = async (key: ApiKeyInfo) => {
-    if (!confirm(`Revogar a chave "${key.name}" (${key.keyPrefix}…)? O Muse perde o acesso imediatamente.`)) return;
+    if (!confirm(`Revogar a chave "${key.name}" (${key.keyPrefix}…)? O serviço conectado perde o acesso imediatamente.`)) return;
     setRevokingId(key.id);
     try {
       await ApiKeyService.revoke(key.id);
@@ -108,11 +108,11 @@ export const ClaudeIntegrationCard: React.FC = () => {
           <KeyRound size={24} />
         </div>
         <div>
-          <h3 className="text-base sm:text-lg font-semibold text-white">Integrações · Muse</h3>
+          <h3 className="text-base sm:text-lg font-semibold text-white">Integrações</h3>
           <p className="text-xs sm:text-sm text-white/50 mt-0.5 sm:mt-1 leading-relaxed">
-            Gere a sua chave de API para conectar o Muse ao seu Nex Finance e registrar
-            lançamentos e pedir relatórios pelo chat. Cada usuário tem a sua chave, válida
-            só para os próprios dados.
+            Conecte assistentes de IA compatíveis ao Nex Finance para consultar relatórios e
+            registrar lançamentos. Cada chave é exclusiva da sua conta e acessa apenas os
+            seus próprios dados.
           </p>
         </div>
       </div>
@@ -145,7 +145,7 @@ export const ClaudeIntegrationCard: React.FC = () => {
             <p className="text-xs text-amber-300/90 leading-relaxed">
               ⚠️ Esta é a única vez que a chave aparece. Depois de sair desta tela não dá para
               vê-la de novo (no servidor fica só o hash) — se perder, revogue e gere outra.
-              Cole a chave apenas no fluxo seguro de credenciais do Muse, nunca em chat comum.
+              Adicione a chave somente nas configurações seguras do serviço de IA, nunca em um chat comum.
             </p>
             <GlassButton variant="secondary" size="sm" onClick={() => setCreatedKey(null)}>
               Já copiei, ocultar chave
@@ -159,7 +159,7 @@ export const ClaudeIntegrationCard: React.FC = () => {
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={60}
-            placeholder="Muse"
+            placeholder="Integração IA"
           />
           <div className="flex flex-wrap items-center gap-4 text-sm text-slate-300">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -188,7 +188,7 @@ export const ClaudeIntegrationCard: React.FC = () => {
             icon={<KeyRound size={16} />}
             className="w-full sm:w-auto"
           >
-            Gerar chave para o Muse
+            Gerar chave de API
           </GlassButton>
         </div>
 
