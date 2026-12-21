@@ -57,7 +57,8 @@ export const RecurringManager: React.FC<RecurringManagerProps> = ({
     dayOfMonth: '5',
     dayOfWeek: '1', // 1=Monday
     startDate: new Date().toISOString().split('T')[0],
-    endDate: ''
+    endDate: '',
+    autoGenerate: true
   });
 
   // Generator State
@@ -78,7 +79,8 @@ export const RecurringManager: React.FC<RecurringManagerProps> = ({
       dayOfMonth: '5',
       dayOfWeek: '1',
       startDate: new Date().toISOString().split('T')[0],
-      endDate: ''
+      endDate: '',
+      autoGenerate: true
     });
     setEditingRuleId(null);
   };
@@ -96,7 +98,8 @@ export const RecurringManager: React.FC<RecurringManagerProps> = ({
         dayOfMonth: (rule.dayOfMonth || 5).toString(),
         dayOfWeek: (rule.dayOfWeek || 1).toString(),
         startDate: rule.startDate,
-        endDate: rule.endDate || ''
+        endDate: rule.endDate || '',
+        autoGenerate: rule.autoGenerate ?? false
       });
     } else {
       resetForm();
@@ -186,6 +189,9 @@ export const RecurringManager: React.FC<RecurringManagerProps> = ({
                       <GlassBadge variant="outline">
                         {getAccountName(rule.accountId)}
                       </GlassBadge>
+                      {rule.autoGenerate && (
+                        <GlassBadge variant="success">Automática</GlassBadge>
+                      )}
                    </div>
                 </div>
              </div>
@@ -326,6 +332,22 @@ export const RecurringManager: React.FC<RecurringManagerProps> = ({
                      onChange={e => setFormData({...formData, endDate: e.target.value})} 
                   />
                </div>
+
+               <label className="flex items-start gap-3 rounded-xl bg-white/5 border border-white/10 p-3 cursor-pointer">
+                  <input
+                     type="checkbox"
+                     checked={formData.autoGenerate}
+                     onChange={e => setFormData({...formData, autoGenerate: e.target.checked})}
+                     className="mt-0.5 h-4 w-4 accent-emerald-400"
+                  />
+                  <span>
+                     <span className="block text-sm font-medium text-white">Gerar automaticamente</span>
+                     <span className="block text-xs text-slate-400 mt-0.5">
+                        Lança sozinho no dia ao abrir o app, sem precisar usar o Gerar Mês.
+                        Ideal pra mensalidade de cartão e outras cobranças que não geram notificação.
+                     </span>
+                  </span>
+               </label>
             </form>
          </ModalBody>
          <ModalFooter>
