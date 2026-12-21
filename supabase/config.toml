@@ -1,0 +1,11 @@
+# Configuração mínima do Supabase CLI para a Edge Function nex-api.
+# A autenticação da API é por header x-api-key (chave própria do usuário),
+# não por JWT do Supabase — por isso verify_jwt fica desligado. Sem isso, o
+# gateway rejeita as chamadas antes de chegar na função.
+# Se o deploy for pelo painel, desligue o "Verify JWT" da função na mão
+# (ver supabase/README.md).
+
+project_id = "nex-finance"
+
+[functions.nex-api]
+verify_jwt = false
