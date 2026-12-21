@@ -503,7 +503,15 @@ const App: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         
         {/* Mobile Header (Hidden on Desktop) */}
-        <header className="md:hidden flex items-center justify-between py-3 px-4 glass-lg border-b border-white/8 z-20 relative overflow-visible">
+        <header
+          className="md:hidden flex items-center justify-between py-3 px-4 glass-lg z-20 relative overflow-visible"
+          style={{
+            borderTop: 0,
+            borderRight: 0,
+            borderBottom: '1px solid rgb(var(--c-text-100) / 0.08)',
+            borderLeft: 0,
+          }}
+        >
           <div className="flex items-center gap-3">
              <button 
                onClick={() => setIsMobileSidebarOpen(true)} 
