@@ -20,6 +20,8 @@ import { PageHeader } from './ui/PageHeader';
 import { ThemeSelector } from './ThemeSelector';
 import { CategoryManager } from './CategoryManager';
 import { NotificationPermissionCard } from './NotificationPermissionCard';
+import { ClaudeIntegrationCard } from './ClaudeIntegrationCard';
+import { tombstonesForAll, APP_DATA_COLLECTIONS } from '../utils/mergeData';
 import { 
   Download, Upload, AlertTriangle, 
   Trash2, ShieldAlert, History,
@@ -204,17 +206,17 @@ export const SettingsView: React.FC = () => {
        return;
     }
     if(!session) return;
-    if(!confirm('Isso irá substituir os dados atuais do dispositivo pelos dados da nuvem. Continuar?')) return;
+    if(!confirm('Isso irá sincronizar com a nuvem, mesclando os dados deste dispositivo com os de lá (nada é apagado sem registro). Continuar?')) return;
     
     setIsSyncing(true);
     const updated = await SyncService.initialize();
     setIsSyncing(false);
     
     if(updated) {
-      toast.success('Dados baixados com sucesso! A página será recarregada.');
+      toast.success('Dados sincronizados com sucesso! A página será recarregada.');
       setTimeout(() => window.location.reload(), 2000);
     } else {
-      toast.error('Nenhum dado encontrado na nuvem ou erro ao baixar.');
+      toast.error('Nada novo na nuvem, ou erro ao sincronizar. Seus dados locais foram mantidos.');
     }
   };
 
@@ -269,7 +271,8 @@ export const SettingsView: React.FC = () => {
       if (isSupabaseConfigured) {
         const { data: authData } = await supabase.auth.getSession();
         if (authData?.session) {
-          const emptyData = {
+          const currentData = StorageService.load();
+          const emptyData: any = {
             version: CURRENT_VERSION,
             transactions: [],
             categories: INITIAL_CATEGORIES,
@@ -285,8 +288,19 @@ export const SettingsView: React.FC = () => {
             positions: [],
             investmentMovements: [],
             goals: [],
-            debts: []
+            debts: [],
+            pendingPurchases: [],
+            // Tombstones de tudo que existia: sem isso o merge do sync
+            // ressuscitaria os dados apagados a partir da nuvem. As
+            // categorias/contas padrão que ficam são excluídas da lista.
+            deletedIds: []
           };
+          const keptIds = new Set<string>();
+          APP_DATA_COLLECTIONS.forEach((collection) => {
+            (emptyData[collection] ?? []).forEach((e: any) => keptIds.add(`${collection}:${e.id}`));
+          });
+          emptyData.deletedIds = tombstonesForAll(currentData)
+            .filter((t) => !keptIds.has(`${t.collection}:${t.id}`));
           await SyncService.pushToCloud(emptyData, authData.session.user.id);
         }
       }
@@ -407,6 +421,9 @@ export const SettingsView: React.FC = () => {
           </p>
         </div>
       </SectionCard>
+
+      {/* INTEGRAÇÕES: chave de API para o Muse */}
+      <ClaudeIntegrationCard />
 
       {/* 2. BACKUP & RESTORE */}
       <SectionCard 
