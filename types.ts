@@ -16,6 +16,7 @@ export interface Category {
   color?: string; // Hex color for UI badges
   isSystem?: boolean; // If true, cannot be renamed or deleted (critical for app logic)
   isArchived?: boolean; // If true, hides from selection but keeps history
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface Account {
@@ -26,6 +27,7 @@ export interface Account {
   color?: string;
   isDefault?: boolean; // New flag to protect system accounts
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface Transaction {
@@ -37,6 +39,7 @@ export interface Transaction {
   accountId: string;
   description?: string;
   createdAt: number; // timestamp
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
   
   // Recurring Tracking
   generatedByRuleId?: string; // Links back to the rule
@@ -65,6 +68,7 @@ export interface RecurringRule {
   
   lastGeneratedAt?: number;
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 
   // Geração automática ao abrir o app (sem Gerar Mês manual).
   // Regras antigas sem a flag continuam manuais até o usuário ligar.
@@ -82,6 +86,7 @@ export interface Transfer {
   date: string; // YYYY-MM-DD
   description?: string;
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface Budget {
@@ -92,6 +97,7 @@ export interface Budget {
   amountLimit: number;
   alertAtPercent: number; // default 80
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 // --- Credit Card Types ---
@@ -110,6 +116,7 @@ export interface CreditCard {
   positiveBalance?: number;
 
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface CreditCardTransaction {
@@ -130,6 +137,7 @@ export interface CreditCardTransaction {
   originalTransactionId?: string; // If type is refund, points to the purchase
 
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
   generatedByRuleId?: string;
   generatedKey?: string;
 }
@@ -144,6 +152,7 @@ export interface CreditCardInvoice {
   amount: number;
   isPaid: boolean;
   paidAt?: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 // --- Investment Types ---
@@ -156,6 +165,7 @@ export interface InvestmentAccount {
   name: string;
   institution?: string;
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface Asset {
@@ -164,6 +174,7 @@ export interface Asset {
   type: AssetType;
   currency: 'BRL' | 'USD' | 'OTHER';
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface Position {
@@ -173,6 +184,7 @@ export interface Position {
   quantity: number;
   averagePrice: number;
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 export interface InvestmentMovement {
@@ -186,6 +198,7 @@ export interface InvestmentMovement {
   linkedAccountId?: string; // Normal account for deposit/withdraw
   description?: string;
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 // --- Goal Types (New) ---
@@ -204,6 +217,7 @@ export interface Goal {
   linkedInvestmentAccountId?: string; // Links to InvestmentAccount ID for auto sync
   isArchived: boolean;
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 // --- Debt Types (New) ---
@@ -220,6 +234,7 @@ export interface Debt {
   dueDate?: string; // YYYY-MM-DD (prazo final — opcional)
   isSettled: boolean; // Se já foi quitada
   createdAt: number;
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 // --- Notification Listener Types (compras detectadas via notificação do banco) ---
@@ -243,9 +258,19 @@ export interface PendingPurchase {
   kind: 'purchase' | 'pix';
   /** Pix enviado = saída (expense); Pix recebido = entrada (income). Compra no cartão é sempre saída. */
   direction: 'expense' | 'income';
+  updatedAt?: number; // schema v15: última alteração (merge por entidade)
 }
 
 // -------------------------
+
+// schema v15: exclusão registrada para o merge por entidade não ressuscitar
+// o que foi apagado no outro lado. Podado após 90 dias. `collection` é
+// opcional: tombstones antigos/sem coleção valem para qualquer coleção.
+export interface DeletedId {
+  id: string;
+  deletedAt: number; // epoch ms
+  collection?: string;
+}
 
 export interface AppData {
   version: number;
@@ -273,6 +298,9 @@ export interface AppData {
 
   // Debts
   debts: Debt[];
+
+  // schema v15: tombstones de exclusões (merge por entidade)
+  deletedIds?: DeletedId[];
 }
 
 export interface BackupFile {

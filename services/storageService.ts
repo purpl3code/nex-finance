@@ -4,7 +4,7 @@ import { STORAGE_KEY, INITIAL_CATEGORIES, INITIAL_ACCOUNTS } from '../constants'
 import { LocalStorageAdapter } from './storageAdapter';
 import { format, parseISO, addMonths } from 'date-fns';
 
-export const CURRENT_VERSION = 14;
+export const CURRENT_VERSION = 15;
 
 const DEFAULT_DATA: AppData = {
   version: CURRENT_VERSION,
@@ -24,6 +24,7 @@ const DEFAULT_DATA: AppData = {
   goals: [],
   debts: [],
   pendingPurchases: [],
+  deletedIds: [],
 };
 
 // We use the adapter instead of direct localStorage calls
@@ -175,6 +176,26 @@ export const StorageService = {
           parsed.pendingPurchases = Array.isArray(parsed.pendingPurchases)
             ? parsed.pendingPurchases
             : [];
+        }
+
+        // V14 -> V15 Migration (updatedAt por entidade + tombstones, para o
+        // merge por entidade do sync seguro / integração Muse)
+        if (parsed.version < 15) {
+          const collections = [
+            'transactions', 'categories', 'accounts', 'creditCards',
+            'creditCardTransactions', 'creditCardInvoices', 'transfers',
+            'recurringRules', 'budgets', 'pendingPurchases',
+            'investmentAccounts', 'assets', 'positions',
+            'investmentMovements', 'goals', 'debts',
+          ];
+          collections.forEach((collection) => {
+            if (!Array.isArray(parsed[collection])) parsed[collection] = [];
+            parsed[collection] = parsed[collection].map((entity: any) => ({
+              ...entity,
+              updatedAt: entity.updatedAt ?? entity.createdAt ?? entity.detectedAt ?? entity.paidAt ?? 0,
+            }));
+          });
+          parsed.deletedIds = Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [];
         }
 
         parsed.version = CURRENT_VERSION;

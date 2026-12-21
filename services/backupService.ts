@@ -1,5 +1,6 @@
 import { AppData, BackupFile } from '../types';
 import { StorageService } from './storageService';
+import { APP_DATA_COLLECTIONS, pruneDeletedIds, tombstonesForAll } from '../utils/mergeData';
 import { toast } from 'sonner';
 
 export const BackupService = {
@@ -67,9 +68,25 @@ export const BackupService = {
   },
 
   applyBackupReplace: (backup: BackupFile) => {
-    // Force version to match backup, so migration runs next time if needed, 
-    // or if backup is older, migration runs immediately on reload.
-    StorageService.save(backup.data);
+    // Substituir de verdade mesmo com o merge do sync: entidades do backup
+    // ganham updatedAt = agora (vencem edições remotas) e o que existia só
+    // aqui/na nuvem vira tombstone (não ressuscita no próximo merge).
+    // A versão do backup é mantida, então a migração roda no reload se preciso.
+    const now = Date.now();
+    const current = StorageService.load();
+    const replaced: any = { ...backup.data };
+    const keptIds = new Set<string>();
+    APP_DATA_COLLECTIONS.forEach((collection) => {
+      replaced[collection] = (replaced[collection] ?? []).map((entity: any) => {
+        keptIds.add(`${collection}:${entity.id}`);
+        return { ...entity, updatedAt: now };
+      });
+    });
+    replaced.deletedIds = pruneDeletedIds([
+      ...(backup.data.deletedIds ?? []),
+      ...tombstonesForAll(current, now).filter((t) => !keptIds.has(`${t.collection}:${t.id}`)),
+    ], now);
+    StorageService.save(replaced);
     window.location.reload();
   },
 
@@ -119,7 +136,14 @@ export const BackupService = {
       positions: mergeCollection(currentData.positions || [], newData.positions || []),
       investmentMovements: mergeCollection(currentData.investmentMovements || [], newData.investmentMovements || []),
       goals: mergeCollection(currentData.goals || [], newData.goals || []),
-      debts: mergeCollection(currentData.debts || [], newData.debts || [])
+      debts: mergeCollection(currentData.debts || [], newData.debts || []),
+      pendingPurchases: mergeCollection(currentData.pendingPurchases || [], newData.pendingPurchases || []),
+      // Tombstones dos dois lados (podados): exclusão registrada no backup
+      // ou aqui continua valendo no merge do sync.
+      deletedIds: pruneDeletedIds([
+        ...(currentData.deletedIds ?? []),
+        ...(newData.deletedIds ?? []),
+      ])
     };
 
     StorageService.save(mergedData);

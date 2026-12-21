@@ -1,10 +1,11 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Transaction, Category, Account, DashboardStats, FilterState, ChartDataPoint, CreditCard, CreditCardTransaction, CreditCardInvoice, Transfer, RecurringRule, Budget, InvestmentAccount, Asset, Position, InvestmentMovement, Goal, Debt, PendingPurchase } from '../types';
+import { Transaction, Category, Account, DashboardStats, FilterState, ChartDataPoint, CreditCard, CreditCardTransaction, CreditCardInvoice, Transfer, RecurringRule, Budget, InvestmentAccount, Asset, Position, InvestmentMovement, Goal, Debt, PendingPurchase, AppData, DeletedId } from '../types';
 import { StorageService, CURRENT_VERSION } from '../services/storageService';
 import { SyncService } from '../services/syncService';
 import { NotificationListenerService } from '../services/notificationListenerService';
 import { parseNotificationPurchase, suggestCategoryId } from '../utils/notificationParser';
+import { stampLocalChanges } from '../utils/mergeData';
 import { getDueAutoRecurring } from '../utils/recurringGeneration';
 import { useAuth } from './useAuth';
 import { calculateAllBalances, calculateSpendingMap } from '../selectors';
@@ -40,21 +41,27 @@ export const useFinance = () => {
   // Pending Purchases State (compras detectadas via notificação do banco)
   const [pendingPurchases, setPendingPurchases] = useState<PendingPurchase[]>([]);
 
+  // schema v15: tombstones de exclusões (merge por entidade no sync)
+  const [deletedIds, setDeletedIds] = useState<DeletedId[]>([]);
+  // Último documento persistido/carregado: base para carimbar updatedAt e
+  // registrar tombstones de qualquer mutação (diff em stampLocalChanges).
+  const lastPersistedRef = useRef<AppData | null>(null);
+
   const [loading, setLoading] = useState(true);
 
   // --- PERSISTENCE ---
 
-  // Initial Load & Auth Sync
-  useEffect(() => {
-    // Try to load local data first
-    const data = StorageService.load();
+  // Aplica um documento inteiro ao estado (load inicial, merge do sync).
+  // Não dispara save: quem chamou já persistiu (ou vai persistir) o documento.
+  const applyData = useCallback((data: AppData) => {
+    lastPersistedRef.current = data;
     setTransactions(data.transactions);
     setCategories(data.categories);
     setAccounts(data.accounts);
     setCreditCards(data.creditCards);
     setCreditCardTransactions(data.creditCardTransactions);
     setCreditCardInvoices(data.creditCardInvoices);
-    setTransfers(data.transfers || []); 
+    setTransfers(data.transfers || []);
     setRecurringRules(data.recurringRules || []);
     setBudgets(data.budgets || []);
     setInvestmentAccounts(data.investmentAccounts || []);
@@ -64,33 +71,30 @@ export const useFinance = () => {
     setGoals(data.goals || []);
     setDebts(data.debts || []);
     setPendingPurchases(data.pendingPurchases || []);
+    setDeletedIds(data.deletedIds || []);
+  }, []);
+
+  // Initial Load & Auth Sync
+  useEffect(() => {
+    // Try to load local data first
+    applyData(StorageService.load());
     setLoading(false);
 
     // Then try to sync with cloud (if logged in)
     // We re-run this if the user logs in (session changes)
     SyncService.initialize().then((updated) => {
       if (updated) {
-        // If updated, reload from local storage
-        const newData = StorageService.load();
-        setTransactions(newData.transactions);
-        setCategories(newData.categories);
-        setAccounts(newData.accounts);
-        setCreditCards(newData.creditCards);
-        setCreditCardTransactions(newData.creditCardTransactions);
-        setCreditCardInvoices(newData.creditCardInvoices);
-        setTransfers(newData.transfers || []); 
-        setRecurringRules(newData.recurringRules || []);
-        setBudgets(newData.budgets || []);
-        setInvestmentAccounts(newData.investmentAccounts || []);
-        setAssets(newData.assets || []);
-        setPositions(newData.positions || []);
-        setInvestmentMovements(newData.investmentMovements || []);
-        setGoals(newData.goals || []);
-        setDebts(newData.debts || []);
-        setPendingPurchases(newData.pendingPurchases || []);
+        // Merge/remoto atualizou o armazenamento local: recarrega o estado.
+        applyData(StorageService.load());
       }
     });
-  }, [session]);
+  }, [session, applyData]);
+
+  // Merge durante um push (escrita da API no meio) atualiza o local:
+  // recarrega o estado para a próxima edição não partir de documento velho.
+  useEffect(() => SyncService.onRemoteMerged(() => {
+    applyData(StorageService.load());
+  }), [applyData]);
 
   // Save on change (Debounced slightly by React batching, but explicit here)
   useEffect(() => {
@@ -112,11 +116,21 @@ export const useFinance = () => {
         investmentMovements,
         goals,
         debts,
-        pendingPurchases
+        pendingPurchases,
+        deletedIds
       };
-      
+
+      // schema v15: carimba updatedAt nas entidades alteradas/criadas e
+      // registra tombstone das excluídas, comparando com o último
+      // documento persistido — cobre todas as ações sem tocar em cada uma.
+      const stamped = stampLocalChanges(lastPersistedRef.current, data);
+      lastPersistedRef.current = stamped;
+      if (JSON.stringify(stamped.deletedIds ?? []) !== JSON.stringify(deletedIds)) {
+        setDeletedIds(stamped.deletedIds ?? []);
+      }
+
       // Use SyncService to save locally AND trigger cloud sync
-      SyncService.saveAndSync(data);
+      SyncService.saveAndSync(stamped);
     }
   }, [dataVersion, loading]); // Dependent only on version bump
 
@@ -1286,6 +1300,7 @@ export const useFinance = () => {
     goals,
     debts,
     pendingPurchases,
+    deletedIds,
     loading,
     
     // Actions
