@@ -541,7 +541,7 @@ export const useFinance = () => {
         accountId: options.destination.type === 'account'
           ? options.destination.accountId
           : '',
-        description: `Pix recebido de ${purchase.merchant}`,
+        description: purchase.merchant ? `Pix recebido de ${purchase.merchant}` : 'Pix recebido',
         generatedKey,
       });
     } else if (options.destination.type === 'card') {
@@ -567,7 +567,7 @@ export const useFinance = () => {
         categoryId: options.categoryId,
         accountId: options.destination.accountId,
         description: purchase.kind === 'pix'
-          ? `Pix enviado para ${purchase.merchant}`
+          ? purchase.merchant ? `Pix enviado para ${purchase.merchant}` : 'Pix enviado'
           : purchase.merchant,
         generatedKey,
       });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BellRing, Check, CreditCard, Pencil, QrCode, X } from 'lucide-react';
 import { Account, Category, CreditCard as CreditCardType, PendingPurchase } from '../types';
 import { ModalShell, ModalBody, ModalFooter } from './ui/ModalShell';
@@ -49,6 +49,11 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
   onConfirm,
   onDismiss,
 }) => {
+  useEffect(() => {
+    document.body.classList.add('pending-purchase-prompt-open');
+    return () => document.body.classList.remove('pending-purchase-prompt-open');
+  }, []);
+
   const isIncome = purchase.direction === 'income';
   const isPix = purchase.kind === 'pix';
   const availableCategories = categories.filter(c => c.kind === (isIncome ? 'income' : 'expense') && !c.isArchived);
@@ -58,9 +63,9 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
       : availableCategories[0]?.id ?? ''
   );
 
-  // Nome editável: começa com o nome detectado na notificação e pode
-  // ser corrigido antes de registrar (ex.: "IFOOD" -> "iFood almoço").
-  const [merchantName, setMerchantName] = useState(purchase.merchant);
+  // A identificação do estabelecimento nas notificações varia entre bancos;
+  // o usuário começa com o campo limpo para não salvar um título incorreto.
+  const [merchantName, setMerchantName] = useState('');
   const [amount, setAmount] = useState(String(purchase.amount));
   const [installmentAmountType, setInstallmentAmountType] = useState<'total' | 'per-installment'>(
     purchase.installments && purchase.installments.total > 1 ? 'per-installment' : 'total'
@@ -112,7 +117,7 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
   const KindIcon = isPix ? QrCode : isIncome ? BellRing : CreditCard;
   const handleConfirm = () => {
     if (!categoryId || !destination || !Number.isFinite(amountValue) || amountValue <= 0) return;
-    const finalName = merchantName.trim() || purchase.merchant;
+    const finalName = merchantName.trim();
     const confirmedPurchase = { ...purchase, merchant: finalName, amount: amountValue };
     if (isCard) {
       onConfirm(confirmedPurchase, {
@@ -152,7 +157,9 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
                   {pendingCount > 1 && <span className="text-[11px] text-slate-400">1 de {pendingCount}</span>}
                 </div>
                 <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
-                <p className="mt-0.5 truncate text-lg font-bold text-white">{merchantName.trim() || purchase.merchant}</p>
+                <p className={`mt-0.5 truncate text-lg font-bold ${merchantName.trim() ? 'text-white' : 'text-slate-500'}`}>
+                  {merchantName.trim() || 'Nome não informado'}
+                </p>
                 <p className={`mt-1 text-2xl font-extrabold ${isIncome ? 'value-text-positive' : 'value-text-negative'}`}>
                   {isIncome ? '+' : '−'}{formatBRL(Number.isFinite(amountValue) ? amountValue : 0)}
                 </p>
@@ -178,7 +185,7 @@ export const PendingPurchasePrompt: React.FC<PendingPurchasePromptProps> = ({
                 value={merchantName}
                 maxLength={60}
                 onChange={(e) => setMerchantName(e.target.value)}
-                placeholder={purchase.merchant}
+                placeholder="Digite um título (opcional)"
                 className="w-full rounded-xl border border-white/10 bg-white/[0.035] py-3 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-[rgb(var(--c-primary-400)/0.45)] focus:ring-2 focus:ring-[rgb(var(--c-primary-500)/0.15)]"
               />
             </div>

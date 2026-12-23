@@ -70,6 +70,7 @@ export const MobileFab: React.FC<MobileFabProps> = ({ visible = true, actions })
     <>
       {/* Backdrop */}
       <div
+        data-mobile-fab
         className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] md:hidden"
         style={{
           opacity:        isOpen ? 1 : 0,
@@ -82,6 +83,7 @@ export const MobileFab: React.FC<MobileFabProps> = ({ visible = true, actions })
       {/* FAB container — always fixed at bottom-right, never unmounted */}
       <div
         ref={menuRef}
+        data-mobile-fab
         className="fixed md:hidden z-[9999] flex flex-col items-end gap-3 pointer-events-none"
         style={{
           bottom:         'calc(1rem + env(safe-area-inset-bottom))',

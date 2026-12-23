@@ -54,6 +54,10 @@ body {
   font-weight: 450;
 }
 
+body.pending-purchase-prompt-open [data-mobile-fab] {
+  display: none !important;
+}
+
 /* ============================================
    GLASS UTILITIES
    ============================================ */
